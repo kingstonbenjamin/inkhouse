@@ -90,9 +90,37 @@ function haSend(payload) {
   });
 }
 
+let watchdog = null;
+// WHY: a handshake that hangs (HA restarting) or a half-open socket never fires 'close', so the old retry never ran; drop the socket ourselves and start again
+function dropAndRetry(sock, why) {
+  if (sock !== ws) return;
+  console.warn('HA link stuck (' + why + '), reconnecting');
+  ws = null;
+  try { sock.close(); } catch (_) {}
+  onClosed();
+}
+
+function onClosed() {
+  clearInterval(watchdog); watchdog = null;
+  if (haOnline) console.warn('HA connection lost, retrying');
+  haOnline = false;
+  for (const p of pending.values()) { clearTimeout(p.t); p.reject(new Error('Home Assistant disconnected')); }
+  pending.clear();
+  bump();
+  setTimeout(connect, retry); retry = Math.min(retry * 2, 30000);
+}
+
 function connect() {
-  ws = new WebSocket(HA_URL.replace(/^http/, 'ws') + '/api/websocket');
+  const sock = ws = new WebSocket(HA_URL.replace(/^http/, 'ws') + '/api/websocket');
+  const started = Date.now();
+  clearInterval(watchdog);
+  watchdog = setInterval(() => {
+    if (sock !== ws) return clearInterval(watchdog);
+    if (!haOnline) { if (Date.now() - started > 20000) dropAndRetry(sock, 'no login after 20 s'); return; }
+    haSend({ type: 'ping' }).catch(() => dropAndRetry(sock, 'ping unanswered'));
+  }, 30000);
   ws.addEventListener('message', async (ev) => {
+    if (sock !== ws) return;
     const m = JSON.parse(ev.data);
     if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: HA_TOKEN }));
     else if (m.type === 'auth_invalid') { console.error('HA rejected the token:', m.message); process.exit(1); }
@@ -125,14 +153,7 @@ function connect() {
       bump();
     }
   });
-  ws.addEventListener('close', () => {
-    if (haOnline) console.warn('HA connection lost, retrying');
-    haOnline = false;
-    for (const p of pending.values()) { clearTimeout(p.t); p.reject(new Error('Home Assistant disconnected')); }
-    pending.clear();
-    bump();
-    setTimeout(connect, retry); retry = Math.min(retry * 2, 30000);
-  });
+  ws.addEventListener('close', () => { if (sock === ws) { ws = null; onClosed(); } });
   ws.addEventListener('error', () => {});
 }
 
