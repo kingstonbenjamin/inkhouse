@@ -1,6 +1,6 @@
 # Inkhouse
 
-A touch control panel for Home Assistant on a jailbroken Kindle. Big e-ink buttons for the things you actually use at home: air conditioning, the front door, the robot vacuum, the dishwasher, cameras, and a quiet status page.
+A touch control panel for Home Assistant on a jailbroken Kindle. Big e-ink buttons for the things you actually use at home: air conditioning, the front door, the robot vacuum, the dishwasher, the washing machine, cameras, and a quiet status page.
 
 **[Try the live demo](https://kingstonbenjamin.github.io/inkhouse/demo/)**, which is the real panel running on sample data in your browser.
 

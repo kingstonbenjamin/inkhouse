@@ -154,6 +154,7 @@ svg.s { width:17px; height:17px; }
 <symbol id="sprout" viewBox="0 0 24 24"><path d="M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 12c0-3 2.5-5 6.5-5 0 3.5-2.5 5-6.5 5"/></symbol>
 <symbol id="wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".8"/></symbol>
 <symbol id="cam" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></symbol>
+<symbol id="wash" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><circle cx="8" cy="6.5" r=".6"/></symbol>
 <symbol id="dish" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 8h14"/><circle cx="12" cy="14" r="3"/></symbol>
 <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
 <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
@@ -182,6 +183,16 @@ var LABEL = {
   actionrequired: 'Needs you', finished: 'Finished', aborting: 'Stopping', locked: 'Locked', unlocked: 'Unlocked',
   open: 'Open', closed: 'Closed', jammed: 'Jammed', unlocking: 'Unlocking', locking: 'Locking'
 };
+var WPROG = { cotton: 'Cotton', easy_care: 'Easy care', mix: 'Mix', wool: 'Wool', delicates_silk: 'Delicates', dark_wash: 'Dark wash', sport_fitness: 'Sport', towels: 'Towels', shirts_blouses: 'Shirts', sensitive: 'Sensitive', super_153045_super_1530: 'Super 15/30/45', curtains: 'Curtains', sport_shoes: 'Sport shoes', outdoor: 'Outdoor', plush_toy: 'Plush toy', down_duvet_duvet: 'Down duvet', drum_clean: 'Drum clean' };
+// "program|temperature|spin" (as the HA helpers store it) -> "Mix · 40° · 1400 rpm"
+function wlab(kind, k) {
+  if (k === 'keep') return 'Machine default';
+  if (kind === 'p') return WPROG[k] || lab(k);
+  if (k === 'cold') return 'Cold';
+  if (k === 'off') return 'No spin';
+  return k.replace(/^g_c_(\d+)$/, '$1°').replace(/^r_p_m_(\d+)$/, '$1 rpm');
+}
+function wsum(v) { var p = String(v || '').split('|'); return p.length === 3 ? wlab('p', p[0]) + ' · ' + (p[1] === 'keep' ? 'default temp' : wlab('t', p[1])) + ' · ' + (p[2] === 'keep' ? 'default spin' : wlab('s', p[2])) : '–'; }
 var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var DAYS_L = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -192,7 +203,7 @@ var TITLE = 'Inkhouse', UI = null, ST = { e: {} }, V = -1, haOk = true, netOk = 
 var view = { page: 'control', sheet: null, dialog: null, idle: false, night: false };
 var pend = {}, errs = {}, localTemp = {}, tempTimer = {}, toast = null, toastTimer = null;
 // Wizard state: step 0 = the sheet's main view, 1-3 = wizard steps
-var dish = { step: 0, prog: null }, vac = { step: 0, pick: {} };
+var dish = { step: 0, prog: null }, wash = { step: 0, prog: null, temp: 'keep', spin: 'keep' }, vac = { step: 0, pick: {} };
 var lastTap = new Date().getTime(), pollReq = null;
 
 try { view.night = window.localStorage && localStorage.getItem('ink-night') === '1'; } catch (e) {}
@@ -398,6 +409,7 @@ function controlPage(al) {
     var lc = lastClean(), vs = S(UI.vacuum.entity);
     house += '<div class="hb' + cls(UI.vacuum.entity) + '" data-a="open" data-id="vacuum">' + ic('vac') + '<div class="t">Vacuum</div><div class="v">' + (vs === 'docked' && lc ? ago(lc) : esc(lab(vs))) + '</div></div>';
   }
+  if (UI.washer) house += '<div class="hb" data-a="open" data-id="wash">' + ic('wash') + '<div class="t">Washer</div><div class="v">' + esc(washShort()) + '</div></div>';
   if (UI.dishwasher) house += '<div class="hb" data-a="open" data-id="dish">' + ic('dish') + '<div class="t">Dishwasher</div><div class="v">' + esc(dishShort()) + '</div></div>';
   for (i = 0; i < (UI.routines || []).length; i++) {
     var rt = UI.routines[i];
@@ -407,6 +419,12 @@ function controlPage(al) {
     '<div class="label">Climate <b>' + onCount() + ' of ' + UI.rooms.length + ' on</b></div><div class="acgrid">' + tiles + '</div>' +
     (UI.allOff ? '<div class="alloff' + cls(UI.allOff) + '" data-a="askAllOff">' + ic('power') + 'All AC off</div>' : '') +
     (house ? '<div class="label" style="margin-top:10px">House</div><div class="house">' + house + '</div>' : '') + '</div>';
+}
+
+function washShort() {
+  var W = UI.washer, s = S(W.state);
+  if (s === 'run') { var f = parseISO(S(W.finish)); return f ? 'ends ' + hmShort(f) : 'Running'; }
+  return lab(s);
 }
 
 function dishShort() {
@@ -439,6 +457,11 @@ function housePage(al) {
     var cams = '';
     for (i = 0; i < UI.cameras.length; i++) cams += '<div class="cam" data-a="open" data-id="cam:' + i + '"><span>' + esc(UI.cameras[i].name) + '</span></div>';
     h += '<div class="card wide"><div class="ct">' + ic('cam', 1) + 'Cameras · tap for a still</div><div class="cams">' + cams + '</div></div>';
+  }
+  if (UI.washer) {
+    var W0 = UI.washer, ws0 = S(W0.state), wf0 = parseISO(S(W0.finish));
+    h += '<div class="card" data-a="open" data-id="wash"><div class="ct">' + ic('wash', 1) + 'Washer</div><div class="cv">' + esc(lab(ws0)) + '</div><div class="cs">' +
+      (ws0 === 'run' ? esc(lab(S(W0.active))) + (wf0 ? ' · ends ' + hm(wf0) : '') : 'Door ' + esc(lab(S(W0.door)).toLowerCase())) + '</div></div>';
   }
   if (UI.dishwasher) {
     var D = UI.dishwasher, ds = S(D.state), fin = parseISO(S(D.finish));
@@ -482,6 +505,12 @@ function sheetHtml(al) {
   var tiles = function (kind, ent, opts, cur, usual, three) {
     var h = '<div class="wzs' + (three ? ' three' : '') + '">';
     for (var k = 0; k < opts.length; k++) h += '<div class="wz' + (opts[k] === cur ? ' on' : '') + (opts[k] === usual ? ' usual' : '') + '" data-a="' + kind + '" data-id="' + esc(ent) + '" data-v="' + esc(opts[k]) + '">' + esc(lab(opts[k])) + '</div>';
+    return h + '</div>';
+  };
+  // Washer chips: one row of choices (temperature or spin), the picked one filled
+  var wtiles = function (kind, keys, cur, lk, usual) {
+    var h = '<div class="wzs three">';
+    for (var k = 0; k < keys.length; k++) h += '<div class="wz' + (keys[k] === cur ? ' on' : '') + (keys[k] === usual ? ' usual' : '') + '" data-a="' + kind + '" data-v="' + keys[k] + '">' + esc(wlab(lk, keys[k])) + '</div>';
     return h + '</div>';
   };
   var body = '';
@@ -534,6 +563,28 @@ function sheetHtml(al) {
       '<div class="pill out" data-a="vacDock">Dock</div></div>' +
       (wiz ? '<div class="pill out" data-a="vchoose" style="margin-top:8px">Choose mode, power, route</div>'
         : usual ? '' : '<div class="reset" data-a="vusual">Back to usual settings</div>');
+  } else if (sh === 'wash') {
+    var W = UI.washer, ws = S(W.state), wremote = S(W.remoteStart) === 'on', wrun = ws === 'run' || ws === 'pause' || ws === 'delayedstart', wready = ws === 'ready' && wremote;
+    var wfin = parseISO(S(W.finish)), wprog = N(W.progress), wusual = S(W.usualEntity), wlast = S(W.lastEntity);
+    var wnote = wready || wrun ? '' : '<div class="vline">' + (ws === 'ready' ? 'Press Remote start on the washer first.' : 'The washer is ' + esc(lab(ws).toLowerCase()) + '.') + '</div>';
+    if (wash.step === 1) {
+      body = wtop('Washer', 1, 'Program') + '<div class="sl">Underlined = usual</div>' + wtiles('wprog', W.programs, wash.prog, 'p', (wusual || '').split('|')[0]);
+    } else if (wash.step === 2) {
+      body = wtop('Washer', 2, 'Temperature and spin') + '<div class="sl">' + esc(wlab('p', wash.prog)) + '</div>' + '<div class="sl">Temperature</div>' + wtiles('wtemp', ['keep'].concat(W.temperatures), wash.temp, 't') +
+        '<div class="sl">Spin</div>' + wtiles('wspin', ['keep'].concat(W.spins), wash.spin, 's') + '<div class="pill" data-a="wnext" style="margin-top:6px">Next</div>';
+    } else if (wash.step === 3) {
+      body = wtop('Washer', 3, 'Start') + '<div class="vline">' + esc(wsum(wash.prog + '|' + wash.temp + '|' + wash.spin)) + '</div>' + wnote +
+        '<div class="vline">Clothes in, detergent in, door shut.</div><div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wgo">Start wash</div>';
+    } else if (wrun) {
+      body = top('Washer', esc(lab(ws)) + ' · ' + esc(lab(S(W.active))) + (wfin ? ' · ends ' + hm(wfin) : '') + (wprog !== null ? ' · ' + wprog + '%' : '') + ' · door ' + esc(lab(S(W.door)).toLowerCase())) +
+        '<div class="two"><div class="pill out' + cls(W.pause) + '" data-a="wpause">' + (ws === 'pause' ? 'Resume' : 'Pause') + '</div>' +
+        '<div class="pill out' + cls(W.stop) + '" data-a="wstop">' + (view.stopArm ? 'Tap again to stop' : 'Stop') + '</div></div>';
+    } else {
+      body = top('Washer', esc(lab(ws)) + ' · remote start ' + (wremote ? 'on' : 'off') + ' · door ' + esc(lab(S(W.door)).toLowerCase())) + wnote +
+        '<div class="vline">Usual: ' + esc(wsum(wusual)) + '<br>Last: ' + esc(wsum(wlast)) + '</div>' +
+        '<div class="two"><div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wusual">Start usual</div><div class="pill out' + (wready ? '' : ' dis') + '" data-a="wlast">Same as last</div></div>' +
+        '<div class="pill out" data-a="wchoose" style="margin-top:8px">Choose program, temperature, spin</div>';
+    }
   } else if (sh === 'dish') {
     var D = UI.dishwasher, ds = S(D.state), cur2 = dish.prog || (bad(S(D.selected)) ? D.usual : S(D.selected));
     var remote = S(D.remoteStart) === 'on', running = ds === 'run' || ds === 'delayedstart', fin = parseISO(S(D.finish)), prog = N(D.progress);
@@ -642,13 +693,22 @@ function dishStart(prog, at) {
   return true;
 }
 
+// Start a wash "program|temp|spin"; false if the washer is not ready for a remote start
+function washStart(v) {
+  var W = UI.washer;
+  if (S(W.state) !== 'ready' || S(W.remoteStart) !== 'on') { say('Press Remote start on the washer first'); return false; }
+  if (!v || String(v).split('|').length !== 3) { say('No wash saved yet'); return false; }
+  act(W.active, 'wash_start', v);
+  return true;
+}
+
 function tap(a, id, v) {
   var D = UI.dishwasher, i;
   switch (a) {
     case 'wake': view.idle = false; break;
     case 'page': view.page = v; view.sheet = null; view.dialog = null; break;
     // WHY: the still's URL is fixed when the sheet opens, so live-data redraws don't reload the picture
-    case 'open': if (id.indexOf('cam:') === 0) view.camT = now(); view.sheet = id; dish.step = 0; dish.prog = null; vac.step = 0; break;
+    case 'open': if (id.indexOf('cam:') === 0) view.camT = now(); view.sheet = id; dish.step = 0; dish.prog = null; wash.step = 0; view.stopArm = false; vac.step = 0; break;
     case 'close': view.sheet = null; view.dialog = null; break;
     case 'night':
       view.night = !view.night;
@@ -676,11 +736,21 @@ function tap(a, id, v) {
     case 'vpick': vac.pick[id] = v; if (vac.step === 1) vac.step = 2; break;
     // WHY: tapping a route is the last choice, so it starts the clean (like the Sticky); the server sets each setting, then starts
     case 'vroute': vac.pick[id] = v; vac.step = 0; act(UI.vacuum.entity, 'start_with', vacPicks(false)); return;
-    case 'wback': if (view.sheet === 'dish') dish.step--; else vac.step--; break;
-    case 'wnext': if (view.sheet === 'dish') dish.step++; else vac.step++; break;
+    case 'wback': if (view.sheet === 'dish') dish.step--; else if (view.sheet === 'wash') wash.step--; else vac.step--; break;
+    case 'wnext': if (view.sheet === 'dish') dish.step++; else if (view.sheet === 'wash') wash.step++; else vac.step++; break;
     case 'ack': var ak = loadAck(); ak[v] = true; saveAck(ak); break;
     case 'vshort': act(UI.vacuum.shortcut.entity, 'press', undefined, false, UI.vacuum.entity); return;
     case 'vacDock': act(UI.vacuum.entity, 'dock'); return;
+    case 'wusual': washStart(S(UI.washer.usualEntity)); break;
+    case 'wlast': washStart(S(UI.washer.lastEntity)); break;
+    case 'wchoose': wash.prog = (S(UI.washer.usualEntity) || '').split('|')[0] || UI.washer.programs[0]; wash.temp = 'keep'; wash.spin = 'keep'; wash.step = 1; break;
+    case 'wprog': wash.prog = v; wash.step = 2; break;
+    case 'wtemp': wash.temp = v; break;
+    case 'wspin': wash.spin = v; break;
+    case 'wgo': if (washStart(wash.prog + '|' + wash.temp + '|' + wash.spin)) wash.step = 0; break;
+    case 'wpause': act(S(UI.washer.state) === 'pause' ? UI.washer.resume : UI.washer.pause, 'press'); return;
+    // WHY: stopping a wash with clothes inside is hard to undo, so Stop needs a second tap (like the Sticky)
+    case 'wstop': if (!view.stopArm) { view.stopArm = true; setTimeout(function () { view.stopArm = false; render(); }, 5000); break; } view.stopArm = false; act(UI.washer.stop, 'press'); return;
     case 'dchoose': dish.prog = bad(S(D.selected)) ? D.usual : S(D.selected); dish.step = 1; break;
     // WHY: the dishwasher only offers the options that fit the selected program, so select it before showing the options
     case 'dprog': dish.prog = v; dish.step = 2; act(D.selected, 'select', v); return;

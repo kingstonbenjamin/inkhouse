@@ -137,10 +137,11 @@ function connect() {
         console.log(`HA connected, ${Object.keys(cache).length} entities cached`);
         bump();
       } catch (e) { console.error('HA setup failed:', e.message); ws.close(); }
-    } else if (m.type === 'result') {
+    } else if (m.type === 'result' || m.type === 'pong') {
+      // WHY: HA answers a ping with type 'pong', not 'result'; without this every ping looked unanswered and the link was dropped every ~40 s
       const p = pending.get(m.id); if (!p) return;
       pending.delete(m.id); clearTimeout(p.t);
-      m.success ? p.resolve(m.result) : p.reject(new Error(m.error && m.error.message || 'HA error'));
+      m.type === 'pong' || m.success ? p.resolve(m.result) : p.reject(new Error(m.error && m.error.message || 'HA error'));
     } else if (m.type === 'event' && m.event && m.event.event_type === 'state_changed') {
       const d = m.event.data;
       if (!readSet.has(d.entity_id)) return;
@@ -188,6 +189,20 @@ const SEQUENCES = {
       if (cache[sel].s !== option) calls.push([sel, 'select', 'select_option', { option }]);
     }
     calls.push([e, 'vacuum', 'start', {}]);
+    return calls;
+  },
+  // Washer wizard: v = "program|temperature|spin" (temperature and spin may be "keep"), all checked against the lists in config.ui.washer.
+  // WHY: the washer starts when its active program is chosen, like the dishwasher, so the three settings go first, 1 s apart; the HA helper remembers the wash for "Same as last"
+  wash_start: (e, v) => {
+    const W = (config.ui || {}).washer, p = String(v).split('|');
+    if (!W || e !== W.active || p.length !== 3 || !W.programs.includes(p[0])) throw new Error('bad wash');
+    if (!(p[1] === 'keep' || W.temperatures.includes(p[1])) || !(p[2] === 'keep' || W.spins.includes(p[2]))) throw new Error('bad wash');
+    if (!cache[W.state] || cache[W.state].s !== 'ready' || !cache[W.remoteStart] || cache[W.remoteStart].s !== 'on') throw new Error('washer is not ready for a remote start');
+    const calls = [[W.selected, 'select', 'select_option', { option: W.programPrefix + p[0] }]];
+    if (p[1] !== 'keep') calls.push([W.temperature, 'select', 'select_option', { option: W.temperaturePrefix + p[1] }]);
+    if (p[2] !== 'keep') calls.push([W.spin, 'select', 'select_option', { option: W.spinPrefix + p[2] }]);
+    calls.push([W.active, 'select', 'select_option', { option: W.programPrefix + p[0] }]);
+    if (W.lastEntity) calls.push([W.lastEntity, 'input_text', 'set_value', { value: p.join('|') }]);
     return calls;
   },
 };
