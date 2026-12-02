@@ -197,6 +197,8 @@ function wlab(kind, k) {
   if (k === 'off') return 'No spin';
   return k.replace(/^g_c_(\d+)$/, '$1°').replace(/^r_p_m_(\d+)$/, '$1 rpm');
 }
+// WHY: Home Assistant reports the running program with its long prefix; show the same friendly name as the wizard
+function wact(v) { var W = UI.washer, k = String(v || ''); if (W && W.programPrefix && k.indexOf(W.programPrefix) === 0) k = k.slice(W.programPrefix.length); return bad(v) ? '–' : wlab('p', k); }
 function wsum(v) { var p = String(v || '').split('|'); return p.length === 3 ? wlab('p', p[0]) + ' · ' + (p[1] === 'keep' ? 'default temp' : wlab('t', p[1])) + ' · ' + (p[2] === 'keep' ? 'default spin' : wlab('s', p[2])) : '–'; }
 var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var DAYS_L = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -466,7 +468,7 @@ function housePage(al) {
   if (UI.washer) {
     var W0 = UI.washer, ws0 = S(W0.state), wf0 = parseISO(S(W0.finish));
     h += '<div class="card" data-a="open" data-id="wash"><div class="ct">' + ic('wash', 1) + 'Washer</div><div class="cv">' + esc(lab(ws0)) + '</div><div class="cs">' +
-      (ws0 === 'run' ? esc(lab(S(W0.active))) + (wf0 ? ' · ends ' + hm(wf0) : '') : 'Door ' + esc(lab(S(W0.door)).toLowerCase())) + '</div></div>';
+      (ws0 === 'run' ? esc(wact(S(W0.active))) + (wf0 ? ' · ends ' + hm(wf0) : '') : 'Door ' + esc(lab(S(W0.door)).toLowerCase())) + '</div></div>';
   }
   if (UI.dishwasher) {
     var D = UI.dishwasher, ds = S(D.state), fin = parseISO(S(D.finish));
@@ -581,13 +583,14 @@ function sheetHtml(al) {
       body = wtop('Washer', 3, 'Start') + '<div class="vline">' + esc(wsum(wash.prog + '|' + wash.temp + '|' + wash.spin)) + '</div>' + wnote +
         '<div class="vline">Clothes in, detergent in, door shut.</div><div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wgo">Start wash</div>';
     } else if (wrun) {
-      body = top('Washer', esc(lab(ws)) + ' · ' + esc(lab(S(W.active))) + (wfin ? ' · ends ' + hm(wfin) : '') + (wprog !== null ? ' · ' + wprog + '%' : '') + ' · door ' + esc(lab(S(W.door)).toLowerCase())) +
+      body = top('Washer', esc(lab(ws)) + ' · ' + esc(wact(S(W.active))) + (wfin ? ' · ends ' + hm(wfin) : '') + (wprog !== null ? ' · ' + wprog + '%' : '') + ' · door ' + esc(lab(S(W.door)).toLowerCase())) +
         '<div class="two"><div class="pill out' + cls(W.pause) + '" data-a="wpause">' + (ws === 'pause' ? 'Resume' : 'Pause') + '</div>' +
         '<div class="pill out' + cls(W.stop) + '" data-a="wstop">' + (view.stopArm ? 'Tap again to stop' : 'Stop') + '</div></div>';
     } else {
       body = top('Washer', esc(lab(ws)) + ' · remote start ' + (wremote ? 'on' : 'off') + ' · door ' + esc(lab(S(W.door)).toLowerCase())) + wnote +
-        '<div class="vline">Usual: ' + esc(wsum(wusual)) + '<br>Last: ' + esc(wsum(wlast)) + '</div>' +
-        '<div class="two"><div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wusual">Start usual</div><div class="pill out' + (wready ? '' : ' dis') + '" data-a="wlast">Same as last</div></div>' +
+        (W.usualEntity ? '<div class="vline">Usual: ' + esc(wsum(wusual)) + (W.lastEntity ? '<br>Last: ' + esc(wsum(wlast)) : '') + '</div>' : '') +
+        (W.usualEntity || W.lastEntity ? '<div class="two">' + (W.usualEntity ? '<div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wusual">Start usual</div>' : '') +
+          (W.lastEntity ? '<div class="pill out' + (wready ? '' : ' dis') + '" data-a="wlast">Same as last</div>' : '') + '</div>' : '') +
         '<div class="pill out" data-a="wchoose" style="margin-top:8px">Choose program, temperature, spin</div>';
     }
   } else if (sh === 'dish') {

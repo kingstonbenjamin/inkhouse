@@ -31,6 +31,19 @@
       ],
       resetSensor: 'button.robot_reset_sensor', shortcut: { name: 'Daily', entity: 'button.robot_shortcut' }
     },
+    washer: {
+      state: 'sensor.washing_machine_operation_state', door: 'sensor.washing_machine_door',
+      finish: 'sensor.washing_machine_programme_finish_time', progress: 'sensor.washing_machine_programme_progress',
+      remoteStart: 'binary_sensor.washing_machine_remote_start',
+      selected: 'select.washing_machine_selected_programme', temperature: 'select.washing_machine_temperature',
+      spin: 'select.washing_machine_spin_speed', active: 'select.washing_machine_active_programme',
+      pause: 'button.washing_machine_pause_programme', resume: 'button.washing_machine_resume_programme', stop: 'button.washing_machine_stop_programme',
+      usualEntity: 'input_text.wash_usual', lastEntity: 'input_text.wash_last',
+      programPrefix: 'laundry_care_washer_program_', temperaturePrefix: 'laundry_care_washer_enum_type_temperature_', spinPrefix: 'laundry_care_washer_enum_type_spin_speed_',
+      programs: ['cotton', 'easy_care', 'mix', 'wool', 'delicates_silk', 'dark_wash', 'sport_fitness', 'towels', 'shirts_blouses', 'sensitive'],
+      temperatures: ['cold', 'g_c_20', 'g_c_30', 'g_c_40', 'g_c_60', 'g_c_90'],
+      spins: ['off', 'r_p_m_400', 'r_p_m_800', 'r_p_m_1000', 'r_p_m_1200', 'r_p_m_1400']
+    },
     dishwasher: {
       state: 'sensor.dishwasher_operation_state', door: 'sensor.dishwasher_door', finish: 'sensor.dishwasher_finish_time',
       progress: 'sensor.dishwasher_progress', remoteStart: 'binary_sensor.dishwasher_remote_start',
@@ -89,6 +102,11 @@
   // Like Home Connect: some options don't exist for the selected program
   put('switch.dishwasher_hygiene', 'unavailable');
   put('button.dishwasher_stop_program', 'unknown');
+  var W = ui.washer;
+  put(W.state, 'ready'); put(W.door, 'closed'); put(W.finish, 'unavailable'); put(W.progress, 'unavailable'); put(W.remoteStart, 'on');
+  put(W.selected, W.programPrefix + 'cotton'); put(W.temperature, W.temperaturePrefix + 'g_c_40'); put(W.spin, W.spinPrefix + 'r_p_m_1200'); put(W.active, 'unknown');
+  put(W.usualEntity, 'cotton|g_c_40|r_p_m_1200'); put(W.lastEntity, 'towels|g_c_60|r_p_m_1400');
+  for (i = 0; i < 3; i++) put([W.pause, W.resume, W.stop][i], 'unknown');
   put('script.ac_all_off', 'off'); put('script.good_night', 'off');
   put('binary_sensor.front_lawn_watering', 'off', {}, 30); put('binary_sensor.back_lawn_watering', 'off', {}, 6);
   put('sensor.lawn_next_cycle', iso(NOW + 42 * H));
@@ -122,11 +140,19 @@
         if (id === ui.dishwasher.active) { set(ui.dishwasher.state, delay > 0 ? 'delayedstart' : 'run'); set(ui.dishwasher.selected, v); delay = 0; }
         else set(id, v);
         break;
+      case 'wash_start':
+        var wp = String(v).split('|');
+        set(ui.washer.state, 'run'); set(ui.washer.active, ui.washer.programPrefix + wp[0]);
+        set(ui.washer.finish, iso(NOW + 95 * 60000)); set(ui.washer.progress, '5');
+        set(ui.washer.lastEntity, v); break;
       case 'switch': set(id, v ? 'on' : 'off'); break;
       case 'number': delay = +v; set(id, String(v)); break;
       case 'press':
         if (id === ui.vacuum.resetSensor) set(ui.vacuum.sensorDirty, '30');
         else if (id === ui.vacuum.shortcut.entity) set(ui.vacuum.entity, 'cleaning');
+        else if (id === ui.washer.pause) set(ui.washer.state, 'pause');
+        else if (id === ui.washer.resume) set(ui.washer.state, 'run');
+        else if (id === ui.washer.stop) set(ui.washer.state, 'ready');
         else if (id === ui.dishwasher.stop) set(ui.dishwasher.state, 'ready');
         break;
       case 'run':

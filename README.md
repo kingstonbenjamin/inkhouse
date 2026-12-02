@@ -16,6 +16,10 @@ A touch control panel for Home Assistant on a jailbroken Kindle. Big e-ink butto
 |---|---|---|
 | ![Dishwasher wizard, step 1: program](docs/screenshots/dishwasher-1-program.png) | ![Dishwasher wizard, step 2: options](docs/screenshots/dishwasher-2-options.png) | ![Dishwasher wizard, step 3: tap a start time](docs/screenshots/dishwasher-3-start.png) |
 
+| Washer: program | Temperature and spin | Start | Running |
+|---|---|---|---|
+| ![Washer wizard, step 1: program](docs/screenshots/washer-1-program.png) | ![Washer wizard, step 2: temperature and spin](docs/screenshots/washer-2-temperature-spin.png) | ![Washer wizard, step 3: start](docs/screenshots/washer-3-start.png) | ![Washer sheet while a wash runs, with Pause and Stop](docs/screenshots/washer-running.png) |
+
 | Vacuum: mode | Suction and mop | Route |
 |---|---|---|
 | ![Vacuum wizard, step 1: mode](docs/screenshots/vacuum-1-mode.png) | ![Vacuum wizard, step 2: suction and mop wetness](docs/screenshots/vacuum-2-power.png) | ![Vacuum wizard, step 3: tap a route to start](docs/screenshots/vacuum-3-route.png) |
@@ -41,7 +45,7 @@ An old Kindle makes a great wall or bedside panel: it costs almost nothing, last
 - **Three pages:** Control (AC tiles, all AC off, door, vacuum, dishwasher, routines), House (door, vacuum, garden, Wi-Fi, cameras, dishwasher, alerts) and Energy (AC energy today, room temperatures and humidity).
 - **Room sheet:** big setpoint with − / + buttons in the AC's own step (for example 0.5°), mode and fan speed.
 - **Usual settings:** the vacuum and dishwasher sheets have a Start usual button, and underline the settings you normally use. A vacuum app shortcut can be its own button.
-- **Wizards:** Choose walks through one question per screen, with step dots. Dishwasher: program, options (the ones the program doesn't offer are greyed out), then tap a start time. Vacuum: mode, suction and mop wetness (skipped when the mode doesn't mop), then tap a route to start. The choices are whatever Home Assistant offers right now.
+- **Wizards:** Choose walks through one question per screen, with step dots. Dishwasher: program, options (the ones the program doesn't offer are greyed out), then tap a start time. Vacuum: mode, suction and mop wetness (skipped when the mode doesn't mop), then tap a route to start. Washer: program, temperature and spin ("Default" keeps the washer's own), then Start, with Pause and Stop while it runs. The choices are whatever Home Assistant offers right now.
 - **Alerts:** AC left on too long, NAS too hot, low lock battery, internet down, vacuum maintenance due. Dismiss one and its badge goes away until it fires again.
 - **Camera stills on tap,** resized by Home Assistant to about 15–20 KB.
 - **Made for e-ink:** black, paper and one gray. No animation (no ghosting). Every tap target is at least about 10 mm. Idle clock after 2 minutes. Night mode.
@@ -96,9 +100,16 @@ Any jailbroken Kindle with a browser (see [kindlemodding.org](https://kindlemodd
 
 - `read`: extra entities to show (sensors and so on).
 - `control`: entity → list of allowed actions. Anything not listed here can't be changed from the panel.
-- `ui`: what goes where: `rooms` (name, climate, hours and humidity sensors, alert hours), `lock`, `vacuum` (settings with their usual value, sensor reset, shortcut; give settings `"step": 1`, `2` or `3` to build the wizard, `"offFor": ["sweeping"]` to skip one for a mode, and allow `start_with` on the vacuum in `control`), `dishwasher` (program selects, options, start times, usual program), `routines`, `garden`, `wifi`, `nas`, `cameras`, `energy`, alert thresholds, and `labels` to rename raw option values (for example `"Map 1": "Downstairs"`).
+- `ui`: what goes where: `rooms` (name, climate, hours and humidity sensors, alert hours), `lock`, `vacuum` (settings with their usual value, sensor reset, shortcut; give settings `"step": 1`, `2` or `3` to build the wizard, `"offFor": ["sweeping"]` to skip one for a mode, and allow `start_with` on the vacuum in `control`), `dishwasher` (program selects, options, start times, usual program), `washer` (state, door, finish and progress sensors, program, temperature and spin selects, pause/resume/stop buttons, the lists of programs, temperatures and spins your washer offers, and two optional helpers, see below), `routines`, `garden`, `wifi`, `nas`, `cameras`, `energy`, alert thresholds, and `labels` to rename raw option values (for example `"Map 1": "Downstairs"`).
 
 Sections you leave out disappear from the panel.
+
+### Washer notes
+
+- The example uses the Home Connect integration's entity names and option names (`laundry_care_washer_program_cotton`). Other washers: change the entities and the three `...Prefix` values, and list only the programs, temperatures and spins your washer offers.
+- Start usual / Same as last need two **text helpers** in Home Assistant (Settings > Devices & services > Helpers > Text), named in `usualEntity` and `lastEntity`. Leave either out of the config and its button disappears; you set the usual wash by editing the first helper yourself, and the panel fills the second after every wash. Format: `program|temperature|spin`, for example `cotton|g_c_40|r_p_m_1200`.
+- A wash only starts when the washer reports *ready* and *remote start* is on (press Remote start on the machine first). Allow `wash_start` on the washer's active-program select in `control`, as the example does.
+- Try it without a washer: the [live demo](https://kingstonbenjamin.github.io/inkhouse/demo/) has a pretend one.
 
 ## Design
 
