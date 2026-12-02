@@ -7,7 +7,7 @@ services:
     container_name: inkhouse
     restart: unless-stopped   # also what restarts it after setup saves your choices
     ports:
-      - "8190:8190"
+      - "${INKHOUSE_PORT:-8190}:8190"   # change INKHOUSE_PORT in .env if 8190 is taken
     env_file:
       - ./.env
     volumes:
