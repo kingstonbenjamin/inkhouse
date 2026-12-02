@@ -112,6 +112,11 @@ table.rooms { width:100%; border-collapse:collapse; font-size:13px; }
 .wz:nth-child(2n) { margin-right:0; }
 .wzs.three .wz { width:32%; margin-right:2%; height:56px; font-size:13px; }
 .wzs.three .wz:nth-child(3n) { margin-right:0; }
+/* Washer wizard: shorter chips so each step fits the sheet without scrolling (17 programs in 3 columns, temperature and spin in 4) */
+.wzs.tight .wz { height:46px; margin-bottom:6px; }
+.wzs.four .wz { width:23.5%; margin-right:2%; height:46px; margin-bottom:6px; font-size:13px; }
+.wzs.four .wz:nth-child(3n) { margin-right:2%; }
+.wzs.four .wz:nth-child(4n) { margin-right:0; }
 .wz.on { background:#111; color:#f3f1ea; }
 .wz.usual { text-decoration:underline; }
 .seg.dis { border-style:dashed; color:#8d8a83; }
@@ -186,7 +191,7 @@ var LABEL = {
 var WPROG = { cotton: 'Cotton', easy_care: 'Easy care', mix: 'Mix', wool: 'Wool', delicates_silk: 'Delicates', dark_wash: 'Dark wash', sport_fitness: 'Sport', towels: 'Towels', shirts_blouses: 'Shirts', sensitive: 'Sensitive', super_153045_super_1530: 'Super 15/30/45', curtains: 'Curtains', sport_shoes: 'Sport shoes', outdoor: 'Outdoor', plush_toy: 'Plush toy', down_duvet_duvet: 'Down duvet', drum_clean: 'Drum clean' };
 // "program|temperature|spin" (as the HA helpers store it) -> "Mix · 40° · 1400 rpm"
 function wlab(kind, k) {
-  if (k === 'keep') return 'Machine default';
+  if (k === 'keep') return 'Default';
   if (kind === 'p') return WPROG[k] || lab(k);
   if (k === 'cold') return 'Cold';
   if (k === 'off') return 'No spin';
@@ -508,8 +513,8 @@ function sheetHtml(al) {
     return h + '</div>';
   };
   // Washer chips: one row of choices (temperature or spin), the picked one filled
-  var wtiles = function (kind, keys, cur, lk, usual) {
-    var h = '<div class="wzs three">';
+  var wtiles = function (kind, keys, cur, lk, usual, four) {
+    var h = '<div class="wzs ' + (four ? 'four' : 'three tight') + '">';
     for (var k = 0; k < keys.length; k++) h += '<div class="wz' + (keys[k] === cur ? ' on' : '') + (keys[k] === usual ? ' usual' : '') + '" data-a="' + kind + '" data-v="' + keys[k] + '">' + esc(wlab(lk, keys[k])) + '</div>';
     return h + '</div>';
   };
@@ -570,8 +575,8 @@ function sheetHtml(al) {
     if (wash.step === 1) {
       body = wtop('Washer', 1, 'Program') + '<div class="sl">Underlined = usual</div>' + wtiles('wprog', W.programs, wash.prog, 'p', (wusual || '').split('|')[0]);
     } else if (wash.step === 2) {
-      body = wtop('Washer', 2, 'Temperature and spin') + '<div class="sl">' + esc(wlab('p', wash.prog)) + '</div>' + '<div class="sl">Temperature</div>' + wtiles('wtemp', ['keep'].concat(W.temperatures), wash.temp, 't') +
-        '<div class="sl">Spin</div>' + wtiles('wspin', ['keep'].concat(W.spins), wash.spin, 's') + '<div class="pill" data-a="wnext" style="margin-top:6px">Next</div>';
+      body = wtop('Washer', 2, 'Temperature and spin') + '<div class="sl">' + esc(wlab('p', wash.prog)) + '</div>' + '<div class="sl">Temperature</div>' + wtiles('wtemp', ['keep'].concat(W.temperatures), wash.temp, 't', null, true) +
+        '<div class="sl">Spin</div>' + wtiles('wspin', ['keep'].concat(W.spins), wash.spin, 's', null, true) + '<div class="pill" data-a="wnext" style="margin-top:6px">Next</div>';
     } else if (wash.step === 3) {
       body = wtop('Washer', 3, 'Start') + '<div class="vline">' + esc(wsum(wash.prog + '|' + wash.temp + '|' + wash.spin)) + '</div>' + wnote +
         '<div class="vline">Clothes in, detergent in, door shut.</div><div class="pill' + (wready ? '' : ' dis') + cls(W.active) + '" data-a="wgo">Start wash</div>';
