@@ -1,13 +1,18 @@
+# Start: copy .env.example to .env, fill in HA_URL and HA_TOKEN, then run:  docker compose up -d
+# First run: open http://<this-machine>:8190/setup and pick what the panel shows.
 services:
   inkhouse:
-    image: node:22-alpine
+    image: ghcr.io/kingstonbenjamin/inkhouse:latest
+    build: .          # used when the ready-made image is not available
     container_name: inkhouse
-    restart: unless-stopped
-    working_dir: /app
-    command: ["node", "server.js"]
+    restart: unless-stopped   # also what restarts it after setup saves your choices
     ports:
       - "8190:8190"
     env_file:
       - ./.env
     volumes:
-      - ./:/app:ro
+      - ./data:/data          # config.json is saved here
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

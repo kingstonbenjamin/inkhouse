@@ -1,0 +1,7 @@
+.env
+config.json*
+data
+.git
+docs
+demo
+.playwright-mcp

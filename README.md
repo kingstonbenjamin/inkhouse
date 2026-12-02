@@ -4,6 +4,22 @@ A touch control panel for Home Assistant on a jailbroken Kindle. Big e-ink butto
 
 **[Try the live demo](https://kingstonbenjamin.github.io/inkhouse/demo/)**, which is the real panel running on sample data in your browser.
 
+## Where should I go?
+
+| I want to... | Go to |
+|---|---|
+| See it first | [the live demo](https://kingstonbenjamin.github.io/inkhouse/demo/) (runs in your browser, sample data) |
+| Set it up | [Setup](#setup) below, about 15 minutes |
+| Change what it shows | [Configuration](#configuration) |
+| Report a problem or a security issue | [Issues](../../issues) / [SECURITY.md](SECURITY.md) |
+| See what changed, upgrade | [CHANGELOG.md](CHANGELOG.md) |
+
+## What you need
+
+- A **jailbroken Kindle** with a web browser (see [kindlemodding.org](https://kindlemodding.org/)). Any model that has the browser; developed on a Paperwhite 4.
+- **Home Assistant**, any kind (Docker, OS, Supervised). Inkhouse only needs its web address and a token, so it does not have to run inside Home Assistant.
+- A machine on your network that is always on to run Inkhouse: a NAS, mini PC or Raspberry Pi, with Docker (or Node 22+).
+
 | Control | House | Energy |
 |---|---|---|
 | ![Control page](docs/screenshots/control.png) | ![House page](docs/screenshots/house.png) | ![Energy page](docs/screenshots/energy.png) |
@@ -72,17 +88,20 @@ The Kindle never sees your Home Assistant token. The proxy:
 ### 1. Home Assistant
 Create a non-admin user for the panel (Settings → People → Add person, allow login), log in as it once and create a long-lived token (Profile → Security).
 
-### 2. The proxy
-Needs Node 22+ or Docker, on any machine on your network (a NAS works well).
+### 2. The proxy (the small server the Kindle talks to)
+With Docker, on the machine that will run it:
 
 ```sh
-cp .env.example .env                 # set HA_URL and HA_TOKEN; keep DRY_RUN=1 for the first run
-cp config.example.json config.json   # list your entities (see below)
+git clone https://github.com/kingstonbenjamin/inkhouse.git && cd inkhouse
+cp .env.example .env     # set HA_URL (your Home Assistant address) and HA_TOKEN; keep DRY_RUN=1 for now
+docker compose up -d
 ```
 
-Docker: `docker compose up -d` (uses `compose.yaml`). Or without Docker: `set -a; . ./.env; set +a; node server.js`.
+Then open `http://<server-ip>:8190/setup` in any browser. It lists what Home Assistant has: tick your air conditioners, lock, vacuum, cameras and routines, name the rooms and press **Save and start**. The panel restarts with your choices and opens by itself. Check `http://<server-ip>:8190/health` says `"ha":true`, try the panel, then set `DRY_RUN=0` in `.env` and run `docker compose up -d` again so taps are really sent.
 
-Open `http://<server-ip>:8190/health`; it should say `"ha":true`. Then set `DRY_RUN=0`. With Docker, recreate the container after changing `.env` (a restart keeps the old values).
+The setup page only exists while there is no `data/config.json` (to run it again, set `SETUP=1` in `.env`; your old config is kept as `config.json.bak`). It covers the basics. For the dishwasher, washer, vacuum wizard, garden, energy and the rest, edit `data/config.json` (see Configuration; `config.example.json` has everything).
+
+No Docker: `cp .env.example .env`, `cp config.example.json config.json`, edit it, then `set -a; . ./.env; set +a; node server.js`. With no `config.json` the setup page opens here too.
 
 ### 3. The Kindle
 Any jailbroken Kindle with a browser (see [kindlemodding.org](https://kindlemodding.org/)). Developed on a Kindle Paperwhite 4 (10th gen), firmware 5.18.1.
@@ -125,8 +144,10 @@ Ideas borrowed from popular Home Assistant dashboards: Mushroom (the icon toggle
 ```
 server.js            proxy (HTTP + Home Assistant WebSocket)
 public/index.html    the panel (HTML, CSS, ES5, SVG icons in one file)
-config.example.json  example config
-compose.yaml         Docker
+public/setup.html    first-run setup page (lists your Home Assistant devices)
+config.example.json  full example config
+Dockerfile, compose.yaml  Docker image and one-command start (settings in data/)
+CHANGELOG.md         what changed, upgrade notes
 kindle/              full-screen launcher scriptlets
 demo/                sample data and a fake proxy for the demo
 tools/build-demo.mjs builds docs/demo from public/index.html

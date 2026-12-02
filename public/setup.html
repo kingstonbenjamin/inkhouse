@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkhouse setup</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px 16px 80px; color: #1a1a1a; background: #faf8f3; }
+  h1 { margin: 0 0 4px; } h2 { margin: 28px 0 4px; font-size: 18px; }
+  .sub { color: #555; margin: 0 0 8px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #e4e0d6; }
+  .row label { flex: 1; } .row input[type=text] { width: 45%; padding: 6px; font: inherit; border: 1px solid #bbb; border-radius: 6px; }
+  .id { color: #777; font-size: 13px; }
+  button { font: inherit; font-weight: 600; padding: 12px 22px; border: 2px solid #1a1a1a; background: #1a1a1a; color: #fff; border-radius: 10px; cursor: pointer; margin-top: 24px; }
+  .note { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+  .err { color: #a00000; font-weight: 600; }
+  select, #title { font: inherit; padding: 6px; border: 1px solid #bbb; border-radius: 6px; max-width: 100%; }
+</style>
+</head>
+<body>
+<h1>Inkhouse setup</h1>
+<p class="sub">Pick what the panel should show. You can change this later by running setup again or editing <code>config.json</code>.</p>
+<div id="msg" class="note">Asking Home Assistant what you have…</div>
+<form id="f" hidden>
+  <h2>Panel title</h2>
+  <input id="title" type="text" value="Home" maxlength="40">
+  <h2>Air conditioners</h2><p class="sub">Tick the ones you want and name each room.</p><div id="climate"></div>
+  <h2>Front door lock</h2><div id="lock"></div>
+  <h2>Robot vacuum</h2><div id="vacuum"></div>
+  <h2>Cameras</h2><p class="sub">Tap-for-a-still pictures on the House page.</p><div id="camera"></div>
+  <h2>Routines</h2><p class="sub">Scripts that get a button (for example "Good night").</p><div id="script"></div>
+  <h2>Who is home</h2><div id="person"></div>
+  <button type="submit">Save and start</button>
+</form>
+<script>
+var ents = {};
+function el(t, a, kids) { var e = document.createElement(t); for (var k in a || {}) e[k] = a[k]; (kids || []).forEach(function (c) { e.appendChild(c); }); return e; }
+function none(box, text) { box.appendChild(el('p', { className: 'sub', textContent: text })); }
+function pickMany(domain, boxId) {
+  var box = document.getElementById(boxId); var list = ents[domain] || [];
+  if (!list.length) return none(box, 'None found in Home Assistant.');
+  list.forEach(function (x) {
+    box.appendChild(el('div', { className: 'row' }, [
+      el('input', { type: 'checkbox', id: boxId + '-' + x.id, value: x.id }),
+      el('label', { htmlFor: boxId + '-' + x.id, innerHTML: '' }, [document.createTextNode(x.name + ' '), el('span', { className: 'id', textContent: x.id })]),
+      el('input', { type: 'text', value: x.name, maxLength: 40, 'aria-label': 'Name on the panel' })
+    ]));
+  });
+}
+function pickOne(domain, boxId) {
+  var box = document.getElementById(boxId); var list = ents[domain] || [];
+  if (!list.length) return none(box, 'None found in Home Assistant.');
+  var s = el('select', { id: boxId + '-sel' }, [el('option', { value: '', textContent: 'None' })].concat(list.map(function (x) { return el('option', { value: x.id, textContent: x.name + ' (' + x.id + ')' }); })));
+  box.appendChild(s);
+}
+function checked(boxId) {
+  return [].slice.call(document.querySelectorAll('#' + boxId + ' .row')).filter(function (r) { return r.querySelector('input[type=checkbox]').checked; })
+    .map(function (r) { return { id: r.querySelector('input[type=checkbox]').value, name: r.querySelector('input[type=text]').value }; });
+}
+function one(boxId) { var s = document.getElementById(boxId + '-sel'); return s ? s.value : ''; }
+var msg = document.getElementById('msg');
+fetch('/api/setup/entities').then(function (r) { return r.json(); }).then(function (d) {
+  if (!d.ok) throw new Error(d.error || 'Home Assistant is not reachable yet. Check HA_URL and HA_TOKEN in .env, then reload.');
+  ents = d.entities;
+  msg.textContent = d.replaces ? 'A config already exists. Saving keeps a copy as config.json.bak.' : 'Connected to Home Assistant. Nothing is saved until you press the button.';
+  pickMany('climate', 'climate'); pickOne('lock', 'lock'); pickOne('vacuum', 'vacuum'); pickMany('camera', 'camera'); pickMany('script', 'script'); pickOne('person', 'person');
+  document.getElementById('f').hidden = false;
+}).catch(function (e) { msg.className = 'note err'; msg.textContent = e.message; });
+document.getElementById('f').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var person = one('person'), pn = '';
+  if (person) (ents.person || []).forEach(function (x) { if (x.id === person) pn = x.name.split(' ')[0]; });
+  var body = {
+    title: document.getElementById('title').value, person: person, personName: pn,
+    rooms: checked('climate').map(function (c) { return { climate: c.id, name: c.name }; }),
+    lock: one('lock'), vacuum: one('vacuum'),
+    cameras: checked('camera').map(function (c) { return { entity: c.id, name: c.name }; }),
+    routines: checked('script').map(function (c) { return { entity: c.id, name: c.name }; })
+  };
+  msg.className = 'note'; msg.textContent = 'Saving…';
+  fetch('/api/setup/save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Inkhouse': '1' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) throw new Error(d.error);
+      msg.textContent = 'Saved. The panel is restarting; this page moves on by itself. If it does not, run "docker compose restart" and open the main page.';
+      // WHY: wait a few seconds first, otherwise the old server (not yet stopped) answers the health check
+      setTimeout(function () { var t = setInterval(function () {
+        fetch('/health').then(function (r) { return r.json(); }).then(function (h) { if (h.ok) { clearInterval(t); location.href = '/'; } }).catch(function () {});
+      }, 1500); }, 3000);
+    }).catch(function (e) { msg.className = 'note err'; msg.textContent = 'Could not save: ' + e.message; });
+});
+</script>
+</body>
+</html>

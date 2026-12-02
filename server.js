@@ -22,8 +22,10 @@ const ALLOWED_HOSTS = env('ALLOWED_HOSTS', '').split(',').map((s) => s.trim()).f
 
 if (!HA_TOKEN) { console.error('HA_TOKEN is missing. Set it in the environment (never in config.json).'); process.exit(1); }
 
-if (!fs.existsSync(CONFIG_PATH)) { console.error(`No config at ${CONFIG_PATH}. Copy config.example.json to config.json and edit it.`); process.exit(1); }
-const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+// WHY: no config yet = first run, so open the setup page instead of failing; once a config exists the page stays closed unless SETUP=1
+const hasConfig = fs.existsSync(CONFIG_PATH);
+const setupOpen = !hasConfig || env('SETUP', '0') === '1';
+const config = hasConfig ? JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) : {};
 const control = config.control || {};
 // WHY: the read set is everything the UI shows plus everything it may control, so state for a button is always present
 const readSet = new Set([...(config.read || []), ...Object.keys(control)]);
@@ -271,6 +273,75 @@ async function getStill(e) {
   return old && Date.now() - old.at < 3600000 ? old : null;
 }
 
+// ---------- First-run setup ----------
+// Lists what Home Assistant has, then writes config.json from the ticked boxes. Only open when there is no config (or SETUP=1).
+const SETUP_DOMAINS = ['climate', 'lock', 'vacuum', 'camera', 'person', 'script'];
+const ID_RE = /^([a-z_]+)\.[a-z0-9_]+$/;
+async function setupEntities() {
+  const states = await haSend({ type: 'get_states' });
+  const out = {};
+  for (const d of SETUP_DOMAINS) out[d] = [];
+  for (const st of states) {
+    const d = st.entity_id.split('.')[0];
+    if (out[d]) out[d].push({ id: st.entity_id, name: (st.attributes && st.attributes.friendly_name) || st.entity_id });
+  }
+  for (const d of SETUP_DOMAINS) out[d].sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+function pick(known, id, domain) {
+  const m = ID_RE.exec(String(id || ''));
+  if (!m || m[1] !== domain || !known.has(id)) throw new Error('unknown ' + domain + ': ' + String(id).slice(0, 60));
+  return id;
+}
+const label = (s, d) => String(s || d).replace(/[<>"'&]/g, '').trim().slice(0, 40) || d;
+// body: { title, person, rooms: [{ climate, name }], lock, vacuum, cameras: [{ entity, name }], routines: [{ entity, name }] }
+function buildConfig(body, known) {
+  const cfg = { title: label(body.title, 'Inkhouse'), read: [], control: {}, ui: {} };
+  const ui = cfg.ui;
+  if (body.person) { const p = pick(known, body.person, 'person'); cfg.read.push(p); ui.person = p; ui.personName = label(body.personName, 'Home'); }
+  const rooms = Array.isArray(body.rooms) ? body.rooms.slice(0, 12) : [];
+  ui.rooms = rooms.map((r) => { const e = pick(known, r.climate, 'climate'); cfg.control[e] = ['power', 'temperature', 'hvac_mode', 'fan_mode']; return { name: label(r.name, e), climate: e }; });
+  if (body.lock) { const e = pick(known, body.lock, 'lock'); cfg.control[e] = ['lock', 'unlock']; ui.lock = { entity: e }; }
+  if (body.vacuum) { const e = pick(known, body.vacuum, 'vacuum'); cfg.control[e] = ['start', 'dock']; ui.vacuum = { entity: e, settings: [] }; }
+  const cams = Array.isArray(body.cameras) ? body.cameras.slice(0, 8) : [];
+  if (cams.length) ui.cameras = cams.map((c) => ({ name: label(c.name, c.entity), entity: pick(known, c.entity, 'camera') }));
+  const rts = Array.isArray(body.routines) ? body.routines.slice(0, 6) : [];
+  if (rts.length) ui.routines = rts.map((r) => { const e = pick(known, r.entity, 'script'); cfg.control[e] = ['run']; return { label: label(r.name, e), icon: 'moon', entity: e }; });
+  return cfg;
+}
+function readBody(req, res, cb) {
+  let raw = '';
+  req.on('data', (c) => { raw += c; if (raw.length > 16384) req.destroy(); });
+  req.on('end', () => { let b; try { b = JSON.parse(raw); } catch (_) { return json(req, res, 400, { ok: false, error: 'bad json' }); } cb(b); });
+}
+function handleSetup(req, res, url) {
+  if (req.method === 'GET' && url.pathname === '/setup') return send(req, res, 200, fs.readFileSync(path.join(ROOT, 'public', 'setup.html')), 'text/html; charset=utf-8',
+    { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'" });
+  if (req.method === 'GET' && url.pathname === '/api/setup/entities') {
+    setupEntities().then((o) => json(req, res, 200, { ok: true, replaces: hasConfig, entities: o }), (e) => json(req, res, 502, { ok: false, error: e.message }));
+    return true;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/setup/save') {
+    // WHY: same custom-header rule as actions, so another web page on the network cannot rewrite the config
+    if (req.headers['x-inkhouse'] !== '1') return json(req, res, 403, { ok: false, error: 'missing header' });
+    readBody(req, res, async (body) => {
+      try {
+        const known = new Set(Object.values(await setupEntities()).flat().map((x) => x.id));
+        const cfg = buildConfig(body, known);
+        if (hasConfig) fs.copyFileSync(CONFIG_PATH, CONFIG_PATH + '.bak');
+        fs.writeFileSync(CONFIG_PATH + '.tmp', JSON.stringify(cfg, null, 2) + '\n');
+        fs.renameSync(CONFIG_PATH + '.tmp', CONFIG_PATH);
+        json(req, res, 200, { ok: true, restart: true });
+        // WHY: the config is read once at start; exiting lets Docker's restart policy (or you) start it again with the new file
+        console.log('Setup saved ' + CONFIG_PATH + '. Restarting.');
+        setTimeout(() => process.exit(0), 500);
+      } catch (e) { json(req, res, 400, { ok: false, error: e.message }); }
+    });
+    return true;
+  }
+  return false;
+}
+
 // ---------- HTTP ----------
 function loadPage() {
   const file = path.join(ROOT, 'public', 'index.html');
@@ -307,6 +378,9 @@ const server = http.createServer((req, res) => {
   if (!hostOk(req)) return send(req, res, 421, 'Unknown host', 'text/plain');
   if (url.pathname === '/health') return json(req, res, 200, { ok: true, ha: haOnline, v: version });
   if (!keyOk(req, url)) return send(req, res, 401, 'Missing or wrong panel key', 'text/plain');
+
+  if (setupOpen && (url.pathname === '/setup' || url.pathname.startsWith('/api/setup/')) && handleSetup(req, res, url) !== false) return;
+  if (!hasConfig && url.pathname === '/') { res.writeHead(302, { Location: '/setup' }); return res.end(); }
 
   // WHY: the Kindle browser sends HEAD before GET to decide whether it can show the page
   if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
